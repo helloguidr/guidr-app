@@ -5,8 +5,9 @@ import ProfilePageClient from "@/components/ProfilePageClient";
 export default async function ProfilePage({
   params,
 }: {
-  params: { id: string };
+  params: Promise<{ id: string }>;
 }) {
+  const { id } = await params;
   const supabase = await createClient();
 
   const {
@@ -17,66 +18,44 @@ export default async function ProfilePage({
     redirect("/");
   }
 
-  // Check if viewing own profile
-  const isOwnProfile = user.id === params.id;
-
-  if (isOwnProfile) {
-    // Fetch own profile for editing
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("*")
-      .eq("user_id", user.id)
-      .single();
-
-    const profileData = profile
-      ? {
-          id: profile.id,
-          username: profile.username,
-          program: profile.program,
-          yearStanding: profile.year_standing,
-          chatLink: profile.chat_link,
-          photoUrl: profile.photo_url,
-          skills: profile.skills,
-          userId: profile.user_id,
-          createdAt: profile.created_at,
-          mentorshipLink: profile.mentorship_link,
-          mentorshipPrice: profile.mentorship_price,
-          userType: profile.user_type || [],
-        }
-      : null;
-
-    return (
-      <ProfilePageClient initialProfile={profileData} isOwnProfile={true} />
-    );
-  }
-
-  // Viewing someone else's profile (read-only)
+  // Fetch the profile associated with the passed `id`
+  // id can be either the `profile.id` or `profile.user_id` as they're UUIDs
   const { data: profile, error } = await supabase
     .from("profiles")
     .select("*")
-    .eq("user_id", params.id)
+    .or(`id.eq.${id},user_id.eq.${id}`)
     .single();
 
-  if (error || !profile) {
+  if (error && error.code !== "PGRST116") {
+    // Log unexpected errors
+    console.error("Profile fetch error:", error);
+  }
+
+  const isOwnProfile = user?.id === profile?.user_id || user?.id === id;
+
+  if (!profile && !isOwnProfile) {
     notFound();
   }
 
-  const profileData = {
-    id: profile.id,
-    username: profile.username,
-    program: profile.program,
-    yearStanding: profile.year_standing,
-    chatLink: profile.chat_link,
-    photoUrl: profile.photo_url,
-    skills: profile.skills,
-    userId: profile.user_id,
-    createdAt: profile.created_at,
-    mentorshipLink: profile.mentorship_link,
-    mentorshipPrice: profile.mentorship_price,
-    userType: profile.user_type || [],
-  };
+  const profileData = profile
+    ? {
+        id: profile.id,
+        user_id: profile.user_id,
+        username: profile.username,
+        program: profile.program,
+        photo_url: profile.photo_url,
+        skills: profile.skills,
+        user_type: profile.user_type || [],
+        bio: profile.bio,
+        year_standing: profile.year_standing,
+        chat_enabled: profile.chat_enabled,
+      }
+    : null;
 
   return (
-    <ProfilePageClient initialProfile={profileData} isOwnProfile={false} />
+    <ProfilePageClient
+      initialProfile={profileData}
+      isOwnProfile={isOwnProfile}
+    />
   );
 }
